@@ -1,15 +1,14 @@
 import React from 'react';
 import { Menu } from 'lucide-react';
 import { useAppConfig } from '../contexts/AppConfigContext';
+import '../styles/AppHeader.css';
 
 /**
  * Shared floating header used on every page so the app feels like one surface.
  *
  * Props:
- *   currentPage: 'home' | 'chat' | 'canvas' | 'journey' | 'canvas-<subview>'
- *   onNavigateToHome, onNavigateToChat, onNavigateToCanvas, onNavigateToJourney
- *     (onNavigateToCanvas may receive 'workspace' | 'deliverables' to deep-link a view;
- *      'journey' is handled via onNavigateToJourney when provided)
+ *   currentPage: 'home' | 'chat' | 'journey'
+ *   onNavigateToHome, onNavigateToChat, onNavigateToJourney
  *   onMobileMenu?: () => void  — when present, shows the mobile menu button
  *   children?: ReactNode        — extra controls slotted in header-right
  */
@@ -17,30 +16,15 @@ const AppHeader = ({
   currentPage = 'home',
   onNavigateToHome,
   onNavigateToChat,
-  onNavigateToCanvas,
   onNavigateToJourney,
   onMobileMenu,
   children,
 }) => {
   const { config } = useAppConfig();
 
-  const goToCanvas = (view) => {
-    if (view === 'journey') {
-      if (onNavigateToJourney) onNavigateToJourney();
-      else if (onNavigateToCanvas) onNavigateToCanvas('journey');
-      return;
-    }
-    if (onNavigateToCanvas) onNavigateToCanvas(view);
-  };
-
-  // Accept either 'canvas' (all canvas tabs highlight equally) or a more specific
-  // 'canvas-<subview>' from CanvasPage so only the active one highlights.
   const isOnHome = currentPage === 'home';
   const isOnChat = currentPage === 'chat';
   const isOnJourney = currentPage === 'journey';
-  const isOnCanvas = currentPage === 'canvas' || currentPage.startsWith('canvas-');
-  const canvasSub = currentPage.startsWith('canvas-') ? currentPage.slice(7) : null;
-  const tabActive = (sub) => isOnCanvas && (canvasSub === null ? false : canvasSub === sub);
 
   return (
     <header className="floating-header app-header">
@@ -73,13 +57,11 @@ const AppHeader = ({
       </div>
 
       {/* Hide the view pill bar on the home page — home is a landing page,
-          not part of the chat ↔ canvas surface. */}
+          not part of the chat ↔ journey surface. */}
       {!isOnHome && (
         <div className="canvas-tabs chat-view-tabs">
           <button className={`tab ${isOnChat ? 'active' : ''}`} onClick={onNavigateToChat}>Chat</button>
-          <button className={`tab ${isOnJourney ? 'active' : ''}`} onClick={() => goToCanvas('journey')}>Journey</button>
-          <button className={`tab ${tabActive('workspace') ? 'active' : ''}`} onClick={() => goToCanvas('workspace')}>Workspace</button>
-          <button className={`tab ${tabActive('deliverables') ? 'active' : ''}`} onClick={() => goToCanvas('deliverables')}>Documents</button>
+          <button className={`tab ${isOnJourney ? 'active' : ''}`} onClick={onNavigateToJourney}>Journey</button>
         </div>
       )}
 
@@ -87,17 +69,14 @@ const AppHeader = ({
       {!isOnHome && (
         <select
           className="canvas-tabs-mobile"
-          value={isOnChat ? 'chat' : (isOnJourney ? 'journey' : (canvasSub || 'workspace'))}
+          value={isOnJourney ? 'journey' : 'chat'}
           onChange={(e) => {
-            const v = e.target.value;
-            if (v === 'chat') onNavigateToChat();
-            else goToCanvas(v);
+            if (e.target.value === 'journey') onNavigateToJourney?.();
+            else onNavigateToChat?.();
           }}
         >
           <option value="chat">Chat</option>
           <option value="journey">Journey</option>
-          <option value="workspace">Workspace</option>
-          <option value="deliverables">Documents</option>
         </select>
       )}
 

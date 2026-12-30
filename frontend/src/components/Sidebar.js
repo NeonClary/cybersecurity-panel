@@ -11,10 +11,9 @@ import {
   DatabaseZap,
   KeyRound,
   PanelLeft,
-  FileText,
   ChevronRight,
-  Clock,
   Activity,
+  Cpu,
   Map,
   Eraser,
   Sun,
@@ -28,6 +27,8 @@ import { useAppConfig } from '../contexts/AppConfigContext';
 import { useTheme } from '../contexts/ThemeContext';
 import UserAvatarPicker from './UserAvatarPicker';
 import CopyrightNotice from './CopyrightNotice';
+import BuildStamp from './BuildStamp';
+import ModelAssignmentsModal from './ModelAssignmentsModal';
 import '../styles/Sidebar.css';
 
 const APPEARANCE_OPTIONS = [
@@ -49,11 +50,6 @@ const Sidebar = ({
   refreshTrigger,
   onCurrentSessionDeleted,
   pageContext = 'chat',
-  canvasItems = [],
-  canvasSubview = 'workspace',
-  widgetGroups = [],
-  deliverableProjects = [],
-  insightSections = [],
   userAvatarId,
   onAvatarChange,
   onOpenProfile,
@@ -66,7 +62,6 @@ const Sidebar = ({
 }) => {
   const { config } = useAppConfig();
   const { preference, setThemePreference } = useTheme();
-  const isOnCanvas = pageContext === 'canvas';
   const isOnJourney = pageContext === 'journey';
   const isGuest = Boolean(user?.is_guest);
   const guestStyleLabel = (() => {
@@ -80,19 +75,10 @@ const Sidebar = ({
     return 'Guest';
   })();
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [showModels, setShowModels] = useState(false);
   const avatarOptions = config?.app?.user_avatars || [];
   const currentAvatar = avatarOptions.find(a => a.id === userAvatarId);
   const AvatarIcon = currentAvatar ? (LucideIcons[currentAvatar.icon] || User) : User;
-  const [expanded, setExpanded] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('sidebar-expanded-v1') || '{}'); } catch { return {}; }
-  });
-  const toggleExpanded = (key) => {
-    setExpanded(prev => {
-      const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem('sidebar-expanded-v1', JSON.stringify(next));
-      return next;
-    });
-  };
   const [chatSessions, setChatSessions] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -120,6 +106,12 @@ const Sidebar = ({
       return () => document.removeEventListener('click', handleOverlayClick);
     }
   }, [isMobileOpen, onMobileToggle]);
+
+  // A phone drawer is full width. Opening it while collapsed would otherwise
+  // leave a 70px icon rail covering the page.
+  useEffect(() => {
+    if (isMobileOpen) setIsCollapsed(false);
+  }, [isMobileOpen]);
 
   // Notify parent when sidebar state changes
   useEffect(() => {
@@ -214,6 +206,12 @@ const Sidebar = ({
   };
 
   const toggleSidebar = () => {
+    // On a phone the sidebar is an overlay. Collapsing it to a rail covers
+    // the page, so the same control closes the drawer instead.
+    if (window.matchMedia('(max-width: 768px)').matches) {
+      onMobileToggle?.(false);
+      return;
+    }
     setIsCollapsed(!isCollapsed);
     // Close user menu when collapsing
     if (!isCollapsed) {
@@ -348,6 +346,10 @@ const Sidebar = ({
                             <span>Remove all sample data</span>
                           </button>
                         )}
+                        <button className="user-menu-item" onClick={() => { setShowUserMenu(false); setShowAppearanceMenu(false); setShowModels(true); }}>
+                          <Cpu size={16} />
+                          <span>Models</span>
+                        </button>
                         {onOpenModelStatus && (
                           <button className="user-menu-item" onClick={() => { setShowUserMenu(false); setShowAppearanceMenu(false); onOpenModelStatus(); }}>
                             <Activity size={16} />
@@ -443,28 +445,20 @@ const Sidebar = ({
               <Search size={16} className="search-icon" />
               <input
                 type="text"
-                placeholder={
-                  isOnCanvas
-                    ? (canvasSubview === 'deliverables' ? 'Search drafts...'
-                       : canvasSubview === 'insights' ? 'Search sections...'
-                       : 'Search widgets...')
-                    : 'Search chats...'
-                }
+                placeholder="Search chats..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="search-input"
               />
             </div>
-            {!isOnCanvas && (
-              <button
-                className="new-chat-icon-btn"
-                onClick={handleNewChat}
-                disabled={isCreatingNewChat}
-                title={isCreatingNewChat ? 'Creating...' : 'New Chat'}
-              >
-                <SquarePen size={18} />
-              </button>
-            )}
+            <button
+              className="new-chat-icon-btn"
+              onClick={handleNewChat}
+              disabled={isCreatingNewChat}
+              title={isCreatingNewChat ? 'Creating...' : 'New Chat'}
+            >
+              <SquarePen size={18} />
+            </button>
             {onNavigateToJourney && (
               <button
                 className="new-chat-icon-btn"
@@ -478,162 +472,7 @@ const Sidebar = ({
           </div>
         )}
 
-        {/* Canvas sidebar — subview-aware (Insights / Workspace / Deliverables) */}
-        {isOnCanvas ? (
-          <div className="canvas-sidebar-menu">
-            {!isCollapsed && (() => {
-              const q = searchTerm.toLowerCase();
-
-              // ---------- DELIVERABLES: project list with expandable section dropdown ----------
-              if (canvasSubview === 'deliverables') {
-                const projects = deliverableProjects.filter(p =>
-                  !q || p.name.toLowerCase().includes(q) || p.sections.some(s => s.name.toLowerCase().includes(q))
-                );
-                if (projects.length === 0) {
-                  return (
-                    <div className="no-sessions">
-                      {searchTerm ? 'No drafts match' : 'No drafts yet — create one in Documents'}
-                    </div>
-                  );
-                }
-                return projects.map(p => {
-                  const open = expanded[`p-${p.id}`] ?? p.isActive;
-                  const totalWords = p.sections.reduce((s, x) => s + x.wc, 0);
-                  return (
-                    <div key={p.id} className={`csm-project ${p.isActive ? 'active' : ''}`}>
-                      <button
-                        className="csm-project-head"
-                        onClick={() => toggleExpanded(`p-${p.id}`)}
-                      >
-                        <ChevronRight size={12} className={`csm-chevron ${open ? 'open' : ''}`}/>
-                        <FileText size={13}/>
-                        <span className="csm-project-name">{p.name}</span>
-                        {p.versions > 0 && (
-                          <span className="csm-versions" title={`${p.versions} version${p.versions === 1 ? '' : 's'} saved`}>
-                            <Clock size={10}/>{p.versions}
-                          </span>
-                        )}
-                      </button>
-                      {open && (
-                        <div className="csm-project-body">
-                          <button className="csm-row" onClick={p.onOpen}>
-                            <span className="csm-row-icon">📂</span>
-                            <span>Open editor</span>
-                          </button>
-                          {p.sections.map(s => (
-                            <button key={s.id} className="csm-row csm-row-section" onClick={s.onClick}>
-                              <span className="csm-row-bullet"/>
-                              <span className="csm-row-label">{s.name}</span>
-                              {s.wc > 0 && <span className="csm-row-meta">{s.wc}</span>}
-                            </button>
-                          ))}
-                          <div className="csm-row csm-row-foot">
-                            <Clock size={11}/>
-                            <span>{p.versions} version{p.versions === 1 ? '' : 's'} · auto-saved</span>
-                          </div>
-                          <div className="csm-row csm-row-foot">
-                            <span style={{ color: 'var(--text-tertiary, #9CA3AF)' }}>{totalWords} words total</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                });
-              }
-
-              // ---------- WORKSPACE: widgets grouped by category ----------
-              if (canvasSubview === 'workspace') {
-                const groups = widgetGroups
-                  .map(g => ({
-                    ...g,
-                    items: g.items.filter(it => !q || it.label.toLowerCase().includes(q)),
-                  }))
-                  .filter(g => g.items.length > 0);
-                if (groups.length === 0) {
-                  return (
-                    <div className="no-sessions">
-                      {searchTerm ? 'No widgets match' : 'Workspace is empty — add widgets'}
-                    </div>
-                  );
-                }
-                return groups.map(g => {
-                  const open = expanded[`g-${g.id}`] ?? true;
-                  return (
-                    <div key={g.id} className="csm-group">
-                      <button className="csm-group-head" onClick={() => toggleExpanded(`g-${g.id}`)}>
-                        <ChevronRight size={11} className={`csm-chevron ${open ? 'open' : ''}`}/>
-                        <span className="csm-group-name">{g.label}</span>
-                        <span className="csm-group-count">{g.items.length}</span>
-                      </button>
-                      {open && (
-                        <div className="csm-group-body">
-                          {g.items.map(it => (
-                            <button key={it.id} className={`csm-row ${it.critic ? 'critic' : ''}`} onClick={it.onClick}>
-                              <span className="csm-row-bullet"/>
-                              <span className="csm-row-label">{it.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                });
-              }
-
-              // ---------- INSIGHTS: section list with confidence badges ----------
-              if (canvasSubview === 'insights') {
-                const sections = insightSections.filter(s => !q || s.name.toLowerCase().includes(q));
-                if (sections.length === 0) {
-                  return <div className="no-sessions">{searchTerm ? 'No sections match' : 'No insights yet'}</div>;
-                }
-                return (
-                  <div className="csm-group">
-                    <div className="csm-group-head" style={{ cursor: 'default' }}>
-                      <span className="csm-group-name">Sections</span>
-                      <span className="csm-group-count">{sections.length}</span>
-                    </div>
-                    <div className="csm-group-body">
-                      {sections.map(s => {
-                        const complete = s.taskCount > 0 && s.doneCount === s.taskCount;
-                        return (
-                          <button key={s.id} className={`csm-row ${complete ? 'csm-row-done' : ''}`} onClick={s.onClick}>
-                            <span className="csm-row-bullet"/>
-                            <span className="csm-row-label">{s.name}</span>
-                            {s.taskCount > 0 && (
-                              <span className="csm-row-meta">{s.doneCount}/{s.taskCount}</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              }
-
-              // ---------- Fallback: flat list (legacy) ----------
-              const items = canvasItems.filter(it => !q || it.label.toLowerCase().includes(q));
-              if (items.length === 0) {
-                return <div className="no-sessions">{searchTerm ? 'No matches' : 'Nothing here yet'}</div>;
-              }
-              return (
-                <div className="sessions-list">
-                  {items.map((it) => (
-                    <div key={it.id} className="session-item" onClick={it.onClick}>
-                      <div className="session-content">
-                        <div className="session-icon"><FileText size={16}/></div>
-                        <div className="session-details">
-                          <div className="session-title">{it.label}</div>
-                          {it.sub && <div className="session-meta"><span>{it.sub}</span></div>}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
-          </div>
-        ) : (
-        /* Chat Sessions */
+        {/* Chat Sessions */}
         <div className="chat-sessions">
           {!isCollapsed && (
             <div className="chat-history-label">Chat history</div>
@@ -689,7 +528,6 @@ const Sidebar = ({
             </div>
           )}
         </div>
-        )}
 
         {/* Footer */}
         <div className={`sidebar-footer ${isCollapsed ? 'collapsed' : ''}`}>
@@ -704,9 +542,14 @@ const Sidebar = ({
             {!isCollapsed && <span className="sidebar-neon-text">Neon.ai</span>}
           </a>
           {!isCollapsed && <CopyrightNotice variant="sidebar" />}
+          {!isCollapsed && <BuildStamp />}
         </div>
       </div>
       
+      {showModels && (
+        <ModelAssignmentsModal authToken={authToken} onClose={() => setShowModels(false)} />
+      )}
+
       {showAvatarPicker && (
         <UserAvatarPicker
           options={avatarOptions}

@@ -12,7 +12,6 @@ describe('advisorPathProgress', () => {
       'first-question',
       'your-profile',
       'your-journey',
-      'your-workspace',
     ]);
   });
 

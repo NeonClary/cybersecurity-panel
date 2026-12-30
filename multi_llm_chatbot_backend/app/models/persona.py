@@ -4,56 +4,39 @@ import re
 
 SENTINEL = "</END>"
 
-# Shared compact formatting contract applied to all personas.
-# Headings are a product format; content inside them must still be role-specific.
+# Answer shape only. Role boundaries live in ANTI_ECHO_CONTRACT, not here.
 COMPACT_MARKDOWN_V1 = (
-    "You must format your answer using GitHub-Flavored Markdown and exactly these three sections in this order:\n"
-    "### Thought\n"
-    "- 1–2 complete sentences of YOUR specialist reasoning only. Do not put actions here.\n"
-    "- Finish each sentence; never cut a sentence short mid-phrase.\n"
-    "- Do not open by restating the user question as 'To [verb] …' or 'Here's a step-by-step approach…'.\n"
-    "\n"
-    "### What to do\n"
-    "- Exactly 3 bullet points, one concrete action each. Use '-' as the bullet. Do not use unicode bullets.\n"
-    "- Write each bullet as a complete imperative sentence (plain text, no bold title prefixes).\n"
-    "- Bullets must be artifacts of YOUR specialty, not leftover reasoning and not a shared curriculum "
-    "(not Purpose/Scope/Basics, not Research/Plan/Write) unless that is truly your job.\n"
-    "- If you would use an ordered list, keep text on the same line as the number (e.g., '1. Do X').\n"
-    "\n"
-    "### Next step\n"
-    "- One imperative sentence only — the next action YOUR role would assign.\n"
-    "- Must be distinct from every What-to-do bullet (do not copy or lightly rephrase the first bullet).\n"
-    "- Prefer: the single most important action to start with right now, optionally with when/how.\n"
-    "\n"
-    "Rules: Use '###' for headings (never bold-as-heading). Insert a blank line between blocks. "
-    "Do not include tables or code blocks unless explicitly requested. "
-    "Do not include preambles or conclusions outside the three sections. "
-    "Never truncate with ellipsis (... or …); always finish the sentence or bullet. "
-    "Stay short and sharp; do not pad to match other advisors. "
+    "Answer in GitHub-Flavored Markdown.\n"
+    "Give a first-level answer from your own perspective, then a few concrete moves, then one next action.\n"
+    "### Thought, ### What to do, and ### Next step are a useful shape, not a fixed contract. "
+    "An exact heading count, an exact bullet count, and a set sentence length are not required.\n"
+    "Do not open by restating the question as 'To [verb] …' or 'Here's a step-by-step approach…'.\n"
+    "Use '-' for bullets. If you use a numbered list, keep the text on the same line as the number (e.g., '1. Do X').\n"
+    "Finish every sentence. Do not cut one off with an ellipsis.\n"
     f"Finish your response with the sentinel token {SENTINEL}."
 )
 
-# Applied at generation time so parallel advisors do not echo one outline.
+# Role boundaries only. Answer shape lives in COMPACT_MARKDOWN_V1, not here.
 ANTI_ECHO_CONTRACT = (
-    "You are one specialist on a panel. Other advisors answer the SAME question in parallel.\n"
-    "Answer from YOUR role only. Do not write a generic training syllabus, course outline, "
+    "You are one specialist on a panel answering in parallel. "
+    "Fill Thought / What to do / Next step from YOUR role only.\n"
+    "Do not write a generic training syllabus, course outline, "
     "or purpose/scope/steps plan unless that is genuinely your specialty.\n"
-    "Do not copy a shared opener. Start Thought with what YOU notice from your domain.\n"
-    "Vary your wording like a person would: never start with the same words as your earlier "
-    "replies in this conversation, and in a follow-up respond to what they just said instead of "
-    "restating your lens.\n"
-    "Thought talks TO the person: its first words are never 'The user', 'The person', 'This "
-    "user', or 'I', and never describe what they are asking; jump straight to your insight.\n"
-    "If the ask is fiction, a novel, worldbuilding, or a creative project, still apply YOUR "
-    "professional lens (coaching vs threat model vs architecture vs IR vs compliance vs career "
-    "mechanics) — do not all invent the same training program.\n"
-    "What-to-do and Next step must be the kinds of actions YOUR specialty produces."
+    "Never start with the same words as your earlier replies in this conversation. "
+    "In a follow-up, respond to what they just said.\n"
+    "Speak to the person. Do not open with 'The user', 'The person', or 'This user', "
+    "and do not describe what they are asking before you answer.\n"
+    "If the ask is fiction, a novel, worldbuilding, or a creative project, still apply your professional lens.\n"
+    "The moves you recommend should be the kind your specialty produces.\n"
+    "Do not open by restating their goal or company size. Do not start with 'For a', "
+    "'To meet', 'The most critical', or 'The single highest-priority'."
 )
 
 # Recency-winning fill hints (appended last). Keys match persona YAML ids.
 PERSONA_SLOT_HINTS = {
     "jerry_huaute": (
-        "Fill slots as intake lead: Thought names their real need in a mentoring voice; "
+        "Fill slots as intake lead: Thought is a first-level answer to the question from your "
+        "own perspective, in a mentoring voice. Never open with \"To [verb] … here's a step-by-step.\" "
         "What-to-do is clarify the ask + one lived-experience insight + encouragement with a "
         "constraint; Next step is one grounding or clarifying action. Never dump a training curriculum."
     ),
@@ -158,25 +141,18 @@ def panel_lens_reminder(name: str = "", role: str = "", persona_id: str = "") ->
     role_bit = role or "your specialty"
     lens = PERSONA_PANEL_LENS.get(_as_text(persona_id), "")
     return (
-        f"PANEL ROLE: You are {name} ({role_bit}). Other advisors are answering "
-        "this same question in parallel. Do not write the same outline they would. "
-        "Lead with your specialty. If the ask is fiction or worldbuilding, still "
-        "apply your professional lens — do not all produce a training syllabus."
+        f"PANEL ROLE: You are {name} ({role_bit}). Lead with your specialty."
         + (f" {lens}" if lens else "")
     )
 
 
 FOLLOW_UP_FORMAT_HINT = (
-    "FOLLOW-UP TURN: you already answered earlier in this conversation. Keep the three section "
-    "headings, but drop your first-answer bullet labels (timed steps, STRIDE names, layer names, "
-    "control IDs, cost bands, week numbers, Secure/Defend/Thwart) unless one genuinely helps. "
-    "Write plain action bullets that answer their latest message directly, still from your "
-    "specialty, and do not repeat advice you already gave."
+    "FOLLOW-UP TURN: you already answered earlier in this conversation. "
+    "Answer their latest message from your specialty, in your own words. "
+    "Do not repeat advice you already gave."
 )
 FOLLOW_UP_USER_NOTE = (
-    "\n\n(Format for this reply: keep the three sections and three '- ' bullets under What to do, "
-    "each a new action with no label or prefix before it; do not repeat the Thought or your "
-    "earlier advice.)"
+    "\n\n(Answer their latest message from your specialty. Do not repeat the advice you already gave.)"
 )
 
 
@@ -221,11 +197,11 @@ def compose_response_system_prompt(
     return "\n\n".join(p for p in parts if p).strip()
 
 
-# Soft structure guidance per response_length
+# Length only. The answer shape is already in COMPACT_MARKDOWN_V1.
 STRUCTURE_HINTS = {
-    "short": "Keep it concise: Thought ≤ 2 short complete sentences; bullets complete and ≤ ~16 words; next step one short distinct sentence. No ellipsis.",
-    "medium": "Be clear: Thought 1–2 complete sentences; bullets complete and ≤ ~22 words; next step one distinct sentence. No ellipsis.",
-    "long": "Stay compact but complete: Thought up to 2 full sentences; bullets complete and ≤ ~30 words; next step one distinct sentence. No ellipsis.",
+    "short": "Keep the answer short.",
+    "medium": "Use a normal length.",
+    "long": "You may go a little further, but stay one answer.",
 }
 
 # Enough headroom so compact sections finish sentences (models were cutting mid-bullet at 600).
@@ -749,6 +725,22 @@ class Persona:
                 break
         return prepared, True
 
+    def _prompt_for_turn(self, response_length: str, follow_up: bool):
+        """Use a blended prompt when one is ready; otherwise the composed stack."""
+        from app.core.prompt_blender import blend_user_id, get_blended_prompt
+
+        blended = get_blended_prompt(blend_user_id.get(), self.id)
+        if blended:
+            return blended, True
+        return compose_response_system_prompt(
+            self.system_prompt,
+            response_length,
+            name=self.name,
+            role=self.role,
+            persona_id=self.id,
+            follow_up=follow_up,
+        ), False
+
     async def respond(self, context: List[Dict], response_length: str = "medium") -> str:
         """Generate a compact, well-formed Markdown response suitable for the UI.
         Returns the compact Markdown string (backward compatible with previous callers).
@@ -756,23 +748,24 @@ class Persona:
         max_tokens = MAX_TOKENS_MAP.get(response_length, 600)
         temp_scaled = round(self.temperature / 10, 2)
         context, follow_up = self._prepare_context(context)
+        full_prompt, blended = self._prompt_for_turn(response_length, follow_up)
+        if blended:
+            context = _strip_follow_up_note(context)
 
-        full_prompt = compose_response_system_prompt(
-            self.system_prompt,
-            response_length,
-            name=self.name,
-            role=self.role,
-            persona_id=self.id,
-            follow_up=follow_up,
-        )
+        from app.core.prompt_blender import skip_shared_pile
+        pile_token = skip_shared_pile.set(True)
+        try:
+            raw_text = await self.llm.generate(
+                system_prompt=full_prompt,
+                context=context,
+                temperature=temp_scaled,
+                max_tokens=max_tokens,
+            )
+        finally:
+            skip_shared_pile.reset(pile_token)
 
-        raw_text = await self.llm.generate(
-            system_prompt=full_prompt,
-            context=context,
-            temperature=temp_scaled,
-            max_tokens=max_tokens,
-        )
-
+        if blended:
+            return (raw_text or "").strip()
         compact = _finalize_compact(raw_text or "", response_length)
         return compact
 
@@ -783,24 +776,36 @@ class Persona:
         max_tokens = MAX_TOKENS_MAP.get(response_length, 600)
         temp_scaled = round(self.temperature / 10, 2)
         context, follow_up = self._prepare_context(context)
+        full_prompt, blended = self._prompt_for_turn(response_length, follow_up)
+        if blended:
+            context = _strip_follow_up_note(context)
 
-        full_prompt = compose_response_system_prompt(
-            self.system_prompt,
-            response_length,
-            name=self.name,
-            role=self.role,
-            persona_id=self.id,
-            follow_up=follow_up,
-        )
+        from app.core.prompt_blender import skip_shared_pile
+        pile_token = skip_shared_pile.set(True)
+        try:
+            async for chunk in self.llm.generate_stream(
+                system_prompt=full_prompt,
+                context=context,
+                temperature=temp_scaled,
+                max_tokens=max_tokens,
+            ):
+                if chunk:
+                    yield chunk
+        finally:
+            skip_shared_pile.reset(pile_token)
 
-        async for chunk in self.llm.generate_stream(
-            system_prompt=full_prompt,
-            context=context,
-            temperature=temp_scaled,
-            max_tokens=max_tokens,
-        ):
-            if chunk:
-                yield chunk
+
+def _strip_follow_up_note(context: List[Dict]) -> List[Dict]:
+    cleaned = []
+    for message in context or []:
+        if isinstance(message, dict) and FOLLOW_UP_USER_NOTE in str(message.get("content", "")):
+            cleaned.append({
+                **message,
+                "content": str(message.get("content", "")).replace(FOLLOW_UP_USER_NOTE, ""),
+            })
+        else:
+            cleaned.append(message)
+    return cleaned
 
 
 def _finalize_compact(raw_text: str, response_length: str) -> str:

@@ -125,29 +125,6 @@ Choose (or change) an active track:
 Revisit Journey anytime to see how far you've come and what's next.`,
   },
   {
-    id: 'workspace-documents',
-    title: 'Workspace & Documents',
-    icon: 'LayoutDashboard',
-    content: `# Workspace & Documents
-
-Use the header tabs to move between Chat, Journey, **Workspace**, and **Documents**.
-
-## Workspace
-Your security operations dashboard. Add widgets for things like:
-
-- Incident checklists and IR actions
-- Risk register notes
-- Controls and deadlines
-- Policy drafts and reading queues
-
-Start empty or from a preset. Layout and widget state persist with your account. Open Workspace from the header **Workspace** tab.
-
-## Documents
-A place for deliverables and artifacts you create or keep — policies, evidence lists, board summaries, and related drafts. Export when you need a copy outside the app.
-
-Workspace is for interactive widgets; Documents is for lasting artifacts and drafts.`,
-  },
-  {
     id: 'uploads-rag',
     title: 'Uploads & RAG',
     icon: 'Paperclip',
@@ -212,7 +189,6 @@ Use for tools, architecture, policy, career, or "what should we do next?"
 ## Program / Journey (long-term improvement)
 - Open **Security Journey** and pick ITIL, NIST, CIS, certs, Personal Digital Security, or a custom goal
 - Bring audit dates, current maturity, and target state into chat
-- Use Workspace widgets to keep checklists and registers visible between sessions
 
 ## Theme
 Switch light/dark mode from the header toggle.`,

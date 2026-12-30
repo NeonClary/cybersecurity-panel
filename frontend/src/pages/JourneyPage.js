@@ -26,7 +26,6 @@ const JourneyPage = ({
   authToken,
   onNavigateToHome,
   onNavigateToChat,
-  onNavigateToCanvas,
   onNavigateToJourney,
   onSignOut,
 }) => {
@@ -150,7 +149,6 @@ const JourneyPage = ({
         onSidebarToggle={setIsSidebarCollapsed}
         isMobileOpen={isMobileMenuOpen}
         onMobileToggle={setIsMobileMenuOpen}
-        onNavigateToCanvas={onNavigateToCanvas}
         onNavigateToJourney={onNavigateToJourney}
         onSelectSession={() => onNavigateToChat()}
         pageContext="journey"
@@ -182,11 +180,10 @@ const JourneyPage = ({
           currentPage="journey"
           onNavigateToHome={onNavigateToHome}
           onNavigateToChat={onNavigateToChat}
-          onNavigateToCanvas={onNavigateToCanvas}
           onNavigateToJourney={onNavigateToJourney}
           onMobileMenu={() => setIsMobileMenuOpen(true)}
         >
-          <button type="button" className="icon-btn" onClick={load} title="Refresh">
+          <button type="button" className="journey-refresh-btn" onClick={load} title="Refresh" aria-label="Refresh">
             <RefreshCw size={18} />
           </button>
         </AppHeader>

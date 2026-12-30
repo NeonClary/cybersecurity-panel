@@ -112,7 +112,7 @@
 }
 
 /* Brand subtitle/text collapse is handled by container queries on
-   .floating-header.app-header (see CanvasPage.css "Header collapse" block),
+   .floating-header.app-header (see AppHeader.css),
    so it reacts to the header's real width — sidebar open or closed —
    instead of the viewport. */
 

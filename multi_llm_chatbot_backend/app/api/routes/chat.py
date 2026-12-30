@@ -211,8 +211,10 @@ async def chat_stream(
     """
 
     async def _event_generator():
+        from app.core.prompt_blender import blend_user_id
         prefetch = bool(message.prefetch)
         sid = None
+        _blend_token = blend_user_id.set(str(current_user.id))
         try:
             # Load or create the in-memory session
             if prefetch:
@@ -434,6 +436,7 @@ async def chat_stream(
                 data={"detail": str(exc)},
             ).to_ndjson()
         finally:
+            blend_user_id.reset(_blend_token)
             if prefetch and sid:
                 session_manager.delete_session(sid)
 
@@ -615,6 +618,27 @@ async def starter_greeting(
             greeting=fallback["greeting"],
             subheader=fallback["subheader"],
         )
+
+
+@router.post("/prompts/blend")
+async def blend_prompts(
+    background: bool = False,
+    current_user: User = Depends(get_current_active_user),
+):
+    """Fuse each advisor's materials into one prompt.
+
+    A background call keeps serving the previous prompts until the new ones land.
+    """
+    from app.core.prompt_blender import blend_for_user
+
+    user_context = await _load_user_profile_context(current_user)
+    return await blend_for_user(
+        str(current_user.id),
+        user_context,
+        chat_orchestrator.personas,
+        chat_orchestrator.llm_client,
+        background=background,
+    )
 
 
 @router.post("/chat/starter-suggestions-stream")

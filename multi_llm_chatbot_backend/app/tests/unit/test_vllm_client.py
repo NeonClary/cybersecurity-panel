@@ -7,7 +7,7 @@ from openai import APIConnectionError, APIStatusError
 
 from app.core.context_manager import ContextManager
 from app.llm.llm_client import ToolCallResult
-from app.llm.improved_vllm_client import ImprovedVllmClient
+from app.llm.improved_vllm_client import ImprovedVllmClient, strip_think_blocks
 
 
 FAKE_URL = "https://fake.example.com/vllm0"
@@ -762,4 +762,120 @@ class TestVllmContextFormatting(unittest.TestCase):
         self.assertEqual(formatted[0], {"role": "system", "content": "You are helpful."})
         self.assertEqual(formatted[1]["role"], "assistant")
         self.assertIn("Isolate the host.", formatted[1]["content"])
+
+
+def _status_error(code: int, retry_after: str | None = None) -> APIStatusError:
+    response = MagicMock()
+    response.status_code = code
+    response.headers = {"retry-after": retry_after} if retry_after is not None else {}
+    return APIStatusError(message=f"status {code}", response=response, body=None)
+
+
+async def _content_stream(*parts: str):
+    for part in parts:
+        delta = MagicMock(content=part, reasoning_content="trace that must stay hidden")
+        yield MagicMock(choices=[MagicMock(delta=delta)])
+
+
+@patch("app.llm.improved_vllm_client.get_context_manager")
+@patch("app.llm.improved_vllm_client.AsyncOpenAI")
+class TestQwenVllmClient(unittest.TestCase):
+    def _client(self):
+        return ImprovedVllmClient(
+            api_url="https://rtx6000blackwell-1.neonaiservices2.com/vllm0",
+            api_key=FAKE_KEY,
+            model_name="Qwen/Qwen3.5-122B-A10B-GPTQ-Int4",
+            force_stream=True,
+            disable_thinking=True,
+        )
+
+    def test_strips_think_blocks(self, MockAsyncOpenAI, mock_get_ctx):
+        self.assertEqual(strip_think_blocks("<think>hidden</think>Visible"), "Visible")
+        self.assertEqual(strip_think_blocks("<think>never closed"), "")
+
+    def test_generate_streams_with_thinking_off(self, MockAsyncOpenAI, mock_get_ctx):
+        client = self._client()
+        client.client.chat.completions.create = AsyncMock(
+            return_value=_content_stream("<think>plan</think>", "OK")
+        )
+        result = asyncio.run(client.generate(
+            system_prompt="Be brief.",
+            context=[{"role": "user", "content": "Reply with the single word: OK"}],
+            temperature=0.0,
+            max_tokens=16,
+        ))
+        self.assertEqual(result, "OK")
+        kwargs = client.client.chat.completions.create.await_args.kwargs
+        self.assertEqual(kwargs["model"], "Qwen/Qwen3.5-122B-A10B-GPTQ-Int4")
+        self.assertTrue(kwargs["stream"])
+        self.assertEqual(
+            kwargs["extra_body"]["chat_template_kwargs"],
+            {"enable_thinking": False},
+        )
+        self.assertNotIn("reasoning", result.lower())
+
+    def test_small_model_does_not_get_qwen_fields(self, MockAsyncOpenAI, mock_get_ctx):
+        client = ImprovedVllmClient(
+            api_url=FAKE_URL, api_key=FAKE_KEY, model_name="BrainForge/Security@2026.09.30",
+        )
+        client.client.chat.completions.create = AsyncMock(
+            return_value=_make_completion_mock("plain")
+        )
+        asyncio.run(client.generate(
+            system_prompt="Be brief.",
+            context=[{"role": "user", "content": "Hi"}],
+            temperature=0.2,
+            max_tokens=16,
+        ))
+        kwargs = client.client.chat.completions.create.await_args.kwargs
+        self.assertNotIn("stream", kwargs)
+        self.assertNotIn("extra_body", kwargs)
+        self.assertNotIn("rtx6000", client.api_url)
+
+    def test_retries_busy_gateway_and_honors_retry_after(self, MockAsyncOpenAI, mock_get_ctx):
+        client = self._client()
+        client.client.chat.completions.create = AsyncMock(
+            side_effect=[_status_error(503, "0"), _content_stream("OK")]
+        )
+        with patch("app.llm.improved_vllm_client.asyncio.sleep", new=AsyncMock()) as sleep:
+            result = asyncio.run(client.generate(
+                system_prompt="",
+                context=[{"role": "user", "content": "Hi"}],
+                temperature=0.0,
+                max_tokens=8,
+            ))
+        self.assertEqual(result, "OK")
+        self.assertEqual(client.client.chat.completions.create.call_count, 2)
+        sleep.assert_awaited()
+
+    def test_does_not_retry_auth_or_wrong_model_id(self, MockAsyncOpenAI, mock_get_ctx):
+        client = self._client()
+        client.client.models.list = AsyncMock()
+        client.client.chat.completions.create = AsyncMock(side_effect=_status_error(404))
+        result = asyncio.run(client.generate(
+            system_prompt="",
+            context=[{"role": "user", "content": "Hi"}],
+            temperature=0.0,
+            max_tokens=8,
+        ))
+        self.assertIn("error", result.lower())
+        self.assertEqual(client.client.chat.completions.create.call_count, 1)
+        client.client.models.list.assert_not_called()
+        self.assertEqual(client.model_name, "Qwen/Qwen3.5-122B-A10B-GPTQ-Int4")
+
+
+class TestQwenHostSeparate(unittest.TestCase):
+    def test_qwen_config_stays_off_the_small_host(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[4]
+        yaml_text = (root / "cybersecurity_config.yaml").read_text(encoding="utf-8")
+        boot = (root / "multi_llm_chatbot_backend" / "app" / "core" / "bootstrap.py").read_text(encoding="utf-8")
+        self.assertIn("https://4090-x1-3.neonaiservices2.com/vllm0", yaml_text)
+        self.assertIn("https://rtx6000blackwell-1.neonaiservices2.com/vllm0", yaml_text)
+        self.assertIn("Qwen/Qwen3.5-122B-A10B-GPTQ-Int4", yaml_text)
+        self.assertIn('create_orchestrator_llm("vllm_qwen")', boot)
+        self.assertIn("force_stream=True", boot)
+        self.assertIn("disable_thinking=True", boot)
+        self.assertIn("create_persona_llm()", boot)
 

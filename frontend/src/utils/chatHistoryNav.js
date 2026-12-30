@@ -56,7 +56,8 @@ export function mapPopState(state) {
     };
   }
   if (state.view === VIEW_CANVAS) {
-    return { currentView: 'canvas', chatNavView: null, sessionId: null };
+    // Workspace and Documents are gone. An old history entry lands on Chat.
+    return { currentView: 'chat', chatNavView: 'starter', sessionId: null };
   }
   if (state.view === VIEW_JOURNEY) {
     return { currentView: 'journey', chatNavView: null, sessionId: null };

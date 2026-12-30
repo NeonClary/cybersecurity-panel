@@ -98,14 +98,12 @@ export function mergeAutoCompletions(completed, signals = {}) {
     hasProfileFacts,
     hasStatedGoal,
     visitedJourney,
-    visitedWorkspace,
   } = signals;
 
   if (hasChats) next.add('first-question');
   if (hasProfileFacts) next.add('your-profile');
   if (hasStatedGoal) next.add('stated-goal');
   if (visitedJourney) next.add('your-journey');
-  if (visitedWorkspace) next.add('your-workspace');
 
   return PATH_NODES.map((n) => n.id).filter((id) => next.has(id));
 }

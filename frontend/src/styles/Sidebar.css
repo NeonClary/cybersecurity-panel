@@ -827,6 +827,17 @@
   color: var(--text-secondary, #6b7280);
 }
 
+.sidebar-footer .build-stamp {
+  margin: 6px 0 0;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--text-secondary, #6b7280);
+}
+
+.dark .sidebar-footer .build-stamp {
+  color: var(--text-secondary-dark, #9ca3af);
+}
+
 .dark .sidebar-copyright-text {
   color: var(--text-secondary-dark, #9ca3af);
 }
@@ -896,89 +907,6 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
-.sidebar-canvas-btn {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  width: 100%;
-  padding: 13px 20px;
-  background: var(--accent-gradient);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  color: var(--accent-on-accent, #ffffff);
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.005em;
-  margin-top: 14px;
-  margin-bottom: 8px;
-  box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  transition:
-    transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
-    box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-    background 0.25s ease;
-}
-
-/* Sliding shimmer that sweeps across on hover */
-.sidebar-canvas-btn::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.25) 50%,
-    transparent 100%
-  );
-  transition: left 0.6s ease;
-  pointer-events: none;
-}
-
-.sidebar-canvas-btn > * {
-  position: relative;
-  z-index: 1;
-}
-
-.sidebar-canvas-btn svg {
-  color: #ffffff;
-  flex-shrink: 0;
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.sidebar-canvas-btn:hover {
-  transform: translateY(-2px) scale(1.015);
-  filter: brightness(1.06);
-  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-}
-
-.sidebar-canvas-btn:hover::before {
-  left: 100%;
-}
-
-.sidebar-canvas-btn:hover svg {
-  transform: rotate(-8deg) scale(1.1);
-}
-
-.sidebar-canvas-btn:active {
-  transform: translateY(0) scale(1);
-  transition-duration: 0.1s;
-}
-
-.sidebar.collapsed .sidebar-canvas-btn span {
-  display: none;
-}
-
-.sidebar.collapsed .sidebar-canvas-btn {
-  justify-content: center;
-  padding: 12px;
-}
-
 /* Responsive Design */
 @media (max-width: 768px) {
   .sidebar {
@@ -993,7 +921,9 @@
     transform: translateX(-100%); /* Keep hidden when collapsed on mobile */
   }
   
-  .sidebar.mobile-open {
+  .sidebar.mobile-open,
+  .sidebar.collapsed.mobile-open {
+    width: 280px;
     transform: translateX(0);
   }
 

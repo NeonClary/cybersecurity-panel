@@ -27,7 +27,6 @@ const IntakePanel = ({
   pathSignals = {},
   onOpenProfile,
   onNavigateToJourney,
-  onNavigateToCanvas,
   onOpenUserGuide,
   onOpenModelStatus,
   onNavigateToSignup,
@@ -145,9 +144,6 @@ const IntakePanel = ({
       case 'navigate_journey':
         onNavigateToJourney?.();
         break;
-      case 'navigate_canvas':
-        onNavigateToCanvas?.();
-        break;
       case 'open_user_guide':
         if (onOpenUserGuide) onOpenUserGuide();
         else window.dispatchEvent(new CustomEvent('open-user-guide'));
@@ -166,7 +162,6 @@ const IntakePanel = ({
     return label;
   }, [
     completeStep,
-    onNavigateToCanvas,
     onNavigateToJourney,
     onNavigateToSignup,
     onOpenModelStatus,

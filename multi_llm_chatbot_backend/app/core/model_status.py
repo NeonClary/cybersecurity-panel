@@ -104,6 +104,30 @@ def _build_probe_targets() -> List[Dict[str, Any]]:
                 "client": None,
                 "build_error": exc,
             })
+
+    qwen = settings.llm.vllm.qwen
+    qwen_label = qwen.label or "Qwen 3.5 122B on Neon"
+    if qwen.api_url:
+        try:
+            client = boot._build_qwen_vllm(None)
+            targets.append({
+                "id": "vllm_qwen",
+                "name": qwen_label,
+                "provider": "vllm_qwen",
+                "model": getattr(client, "model_name", None) or qwen.model_id or "",
+                "selectable": True,
+                "client": client,
+            })
+        except Exception as exc:
+            targets.append({
+                "id": "vllm_qwen",
+                "name": qwen_label,
+                "provider": "vllm_qwen",
+                "model": qwen.model_id or "",
+                "selectable": True,
+                "client": None,
+                "build_error": exc,
+            })
     else:
         targets.append({
             "id": "vllm",

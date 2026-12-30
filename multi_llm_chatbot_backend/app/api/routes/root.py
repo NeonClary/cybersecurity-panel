@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 from app.config import get_settings
+from app.core.build_info import get_build_info
 from app.version import __version__
 
 import logging
@@ -25,4 +26,10 @@ def health():
             "Provider Switching",
         ],
     }
+
+
+@router.get("/version")
+def version():
+    """Build stamp for the footer and sidebar. Resolved at process start."""
+    return get_build_info()
 

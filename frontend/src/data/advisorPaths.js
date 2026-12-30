@@ -5,7 +5,7 @@
 
 export const PATH_SECTION_TITLE = 'Find your way';
 
-/** @typedef {'scroll_suggestions'|'open_profile'|'navigate_journey'|'navigate_canvas'|'open_user_guide'|'open_model_status'|'navigate_signup'|'none'} PathActionType */
+/** @typedef {'scroll_suggestions'|'open_profile'|'navigate_journey'|'open_user_guide'|'open_model_status'|'navigate_signup'|'none'} PathActionType */
 
 /**
  * @typedef {Object} PathNode
@@ -55,16 +55,6 @@ export const PATH_NODES = [
     icon: 'Map',
   },
   {
-    id: 'your-workspace',
-    tier: 0,
-    title: 'Open workspace',
-    tagline: 'Drafts & references',
-    guide:
-      'Workspace is where you pin sources, build checklists, and draft policies. Search arXiv, NIST, NVD, and CISA without leaving the app.',
-    action: { type: 'navigate_canvas', label: 'Open workspace' },
-    icon: 'FileText',
-  },
-  {
     id: 'stated-goal',
     tier: 1,
     title: 'Name your priority',
@@ -81,9 +71,9 @@ export const PATH_NODES = [
     title: 'Add reference material',
     tagline: 'Upload or paste sources',
     guide:
-      'Attach PDFs in chat, paste from your clipboard into context, or pull citations from workspace search. Ground advice in your policies and standards.',
+      'Attach PDFs in chat or paste from your clipboard into context. Ground advice in your policies and standards.',
     action: { type: 'open_user_guide', label: 'See how' },
-    requiresAny: ['your-workspace', 'first-question'],
+    requiresAny: ['first-question'],
     icon: 'BookmarkPlus',
   },
   {
@@ -103,9 +93,9 @@ export const PATH_NODES = [
     title: 'Skim the user guide',
     tagline: '2-minute feature map',
     guide:
-      'The guide covers chat, workspace widgets, Journey tracks, and profile memory — useful when you want the full layout before diving in.',
+      'The guide covers chat, Journey tracks, and profile memory — useful when you want the full layout before diving in.',
     action: { type: 'open_user_guide', label: 'Open guide' },
-    requiresAny: ['first-question', 'your-workspace'],
+    requiresAny: ['first-question'],
     icon: 'BookOpen',
   },
   {
@@ -126,7 +116,7 @@ export const PATH_NODES = [
     title: 'Create an account',
     tagline: 'Keep chats & progress',
     guide:
-      'Guest mode is temporary. Sign up to save profile, Journey, workspace layout, and chat history across devices.',
+      'Guest mode is temporary. Sign up to save profile, Journey, and chat history across devices.',
     action: { type: 'navigate_signup', label: 'Create account' },
     requiresAny: ['your-profile', 'your-journey', 'first-question'],
     guestOnly: true,

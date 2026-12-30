@@ -311,6 +311,14 @@ class OllamaConfig(BaseModel):
     base_url: str = Field(default=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"))
 
 
+class QwenVllmConfig(BaseModel):
+    """Large Neon vLLM host. Separate from the smaller BrainForge endpoint."""
+
+    api_url: str = "https://rtx6000blackwell-1.neonaiservices2.com/vllm0"
+    model_id: str = "Qwen/Qwen3.5-122B-A10B-GPTQ-Int4"
+    label: str = "Qwen 3.5 122B on Neon"
+
+
 class VllmConfig(BaseModel):
     api_url: str = ""
     api_key: str = Field(default=os.getenv("VLLM_API_KEY", ""))
@@ -318,6 +326,7 @@ class VllmConfig(BaseModel):
     model_id: str = ""
     neon_persona_orchestrator: str = "vanilla"
     neon_persona_advisors: str = "CybersecurityExpert"
+    qwen: QwenVllmConfig = QwenVllmConfig()
 
 
 class OpenAIConfig(BaseModel):

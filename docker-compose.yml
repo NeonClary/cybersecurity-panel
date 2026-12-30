@@ -73,6 +73,7 @@ services:
       - ./cybersecurity_config.yaml:/app/cybersecurity_config.yaml:ro
       - ./personas:/app/personas:ro
       - ./tracks:/app/tracks:ro
+      - ./.git:/repo/.git:ro
       - cybersecurity_data:/data
       - type: bind
         source: ${SHARED_ENV_FILE:-C:/Users/dream/.secrets/shared.env}

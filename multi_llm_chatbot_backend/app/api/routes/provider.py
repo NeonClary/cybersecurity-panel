@@ -111,12 +111,56 @@ async def switch_model(model_name: str = Body(...)):
         return await switch_provider(ProviderSwitch(provider="ollama"))
 
 
+class ModelAssignment(BaseModel):
+    target: str
+    provider: str
+
+
 @router.get("/current-model")
 async def get_current_model():
+    from app.core.model_assignments import orchestrator_provider, _option_for
+    chosen = _option_for(orchestrator_provider())
     return {
-        "model": _model_name(bootstrap.llm),
-        "provider": bootstrap.current_provider,
+        "model": chosen.get("model") or _model_name(bootstrap.llm),
+        "provider": chosen.get("provider") or bootstrap.current_provider,
+        "label": chosen.get("label") or "",
     }
+
+
+@router.get("/models/assignments")
+async def get_model_assignments():
+    from app.core.model_assignments import snapshot
+    return snapshot(chat_orchestrator.personas)
+
+
+@router.post("/models/assignments")
+async def set_model_assignment(body: ModelAssignment):
+    from app.core.model_assignments import assign_advisor, assign_orchestrator
+    if body.provider not in bootstrap.available_providers:
+        raise HTTPException(status_code=400, detail=f"Unknown provider: {body.provider}")
+    try:
+        payload = await get_model_status(force_refresh=False)
+        entry = next((m for m in (payload.get("models") or []) if m.get("provider") == body.provider), None)
+        if entry and entry.get("status") != "online":
+            raise HTTPException(
+                status_code=409,
+                detail=f"{body.provider} is {entry.get('status', 'unavailable')} right now.",
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Assignment health gate skipped: %s", exc)
+    try:
+        if body.target == "orchestrator":
+            assign_orchestrator(body.provider)
+        else:
+            assign_advisor(body.target, body.provider, chat_orchestrator.personas)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Unknown advisor: {body.target}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    from app.core.model_assignments import snapshot
+    return snapshot(chat_orchestrator.personas)
 
 
 @router.get("/models/status")

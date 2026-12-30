@@ -60,7 +60,6 @@ const ChatPage = ({
   user,
   authToken,
   onNavigateToHome,
-  onNavigateToCanvas,
   onNavigateToJourney,
   onNavigateToSignup,
   onSignOut,
@@ -129,6 +128,7 @@ const ChatPage = ({
   const prefetchQueueRef = useRef([]);
   const prefetchBusyRef = useRef(false);
   const prefetchAbortRef = useRef(null);
+  const blendPromiseRef = useRef(Promise.resolve());
   const userKey = user?.id || user?._id || user?.email || (user?.is_guest ? 'guest' : 'user');
   const prefetchUserKey = `${userKey}@${config?.content_version || 'unversioned'}`;
   const pathUserKey = userKey;
@@ -147,7 +147,6 @@ const ChatPage = ({
       hasProfileFacts,
       hasStatedGoal: Boolean((statedGoal || '').trim()),
       visitedJourney: Boolean(visits.journey),
-      visitedWorkspace: Boolean(visits.workspace),
     };
   }, [messages, pathUserKey, statedGoal, userProfile]);
 
@@ -163,11 +162,6 @@ const ChatPage = ({
     onNavigateToJourney?.();
   }, [onNavigateToJourney, pathUserKey]);
 
-  const handleNavigateToCanvas = useCallback(() => {
-    recordVisit(pathUserKey, 'workspace');
-    onNavigateToCanvas?.();
-  }, [onNavigateToCanvas, pathUserKey]);
-
   const loadProfile = async () => {
     try {
       const resp = await fetch(`${process.env.REACT_APP_API_URL}/api/users/me/profile`, {
@@ -181,6 +175,17 @@ const ChatPage = ({
 
   useEffect(() => {
     if (authToken) loadProfile();
+  }, [authToken]);
+
+  useEffect(() => {
+    if (!authToken) return undefined;
+    const controller = new AbortController();
+    blendPromiseRef.current = fetch(`${process.env.REACT_APP_API_URL}/prompts/blend`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+      signal: controller.signal,
+    }).catch(() => {});
+    return () => controller.abort();
   }, [authToken]);
 
   useEffect(() => {
@@ -258,8 +263,12 @@ const ChatPage = ({
       .slice(0, MAX_PREFETCH_PROMPTS)
       .filter((p) => !getPrefetchedStream(prefetchUserKey, p));
     if (next.length === 0) return;
-    prefetchQueueRef.current = next;
-    runPrefetchQueue();
+    const start = async () => {
+      try { await blendPromiseRef.current; } catch { /* prefetch with the previous prompts */ }
+      prefetchQueueRef.current = next;
+      runPrefetchQueue();
+    };
+    start();
   }, [prefetchUserKey, runPrefetchQueue]);
 
   useEffect(() => {
@@ -569,7 +578,12 @@ const handleNewChat = async (sessionId = null) => {
     await loadChatSession(sessionId);
     return; // Return early for existing session loading
   } else {
-    // Creating completely new chat with fresh context
+    // Creating completely new chat with fresh context.
+    // Reblend in the background; this chat still uses the prompts already loaded.
+    fetch(`${process.env.REACT_APP_API_URL}/prompts/blend?background=true`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${authToken}` },
+    }).catch(() => {});
     try {
       // Step 1: Reset memory session
       const response = await fetch(`${process.env.REACT_APP_API_URL}/new-chat`, {
@@ -1193,7 +1207,6 @@ const handleNewChat = async (sessionId = null) => {
         onSidebarToggle={handleSidebarToggle}
         isMobileOpen={isMobileMenuOpen}
         onMobileToggle={setIsMobileMenuOpen}
-        onNavigateToCanvas={handleNavigateToCanvas}
         refreshTrigger={sidebarRefreshTrigger}
         userAvatarId={userAvatarId}
         onAvatarChange={handleAvatarChange}
@@ -1234,7 +1247,6 @@ const handleNewChat = async (sessionId = null) => {
             currentPage="chat"
             onNavigateToHome={onNavigateToHome}
             onNavigateToChat={() => {}}
-            onNavigateToCanvas={handleNavigateToCanvas}
             onNavigateToJourney={handleNavigateToJourney}
             onMobileMenu={handleMobileMenuToggle}
           >
@@ -1272,7 +1284,6 @@ const handleNewChat = async (sessionId = null) => {
                     setShowAboutYou(true);
                   }}
                   onNavigateToJourney={handleNavigateToJourney}
-                  onNavigateToCanvas={handleNavigateToCanvas}
                   onOpenModelStatus={() => {
                     setSettingsInitialTab('model-status');
                     setShowSettings(true);

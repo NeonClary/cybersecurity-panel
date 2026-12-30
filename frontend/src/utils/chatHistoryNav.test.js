@@ -43,8 +43,12 @@ describe('mapPopState', () => {
     expect(isLeavingChatActive(VIEW_CHAT_STARTER, mapPopState(homeState()))).toBe(false);
   });
 
-  test('canvas / journey / auth states restore those views', () => {
-    expect(mapPopState({ view: 'canvas' }).currentView).toBe('canvas');
+  test('journey / auth states restore those views; old canvas history opens chat', () => {
+    expect(mapPopState({ view: 'canvas' })).toEqual({
+      currentView: 'chat',
+      chatNavView: 'starter',
+      sessionId: null,
+    });
     expect(mapPopState({ view: 'journey' }).currentView).toBe('journey');
     expect(mapPopState({ view: 'auth' }).currentView).toBe('auth');
   });

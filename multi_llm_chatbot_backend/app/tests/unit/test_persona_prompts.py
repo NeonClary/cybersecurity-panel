@@ -98,7 +98,8 @@ class TestPanelLensReminder(unittest.TestCase):
         text = panel_lens_reminder("Jerry Huaute", "Lead Cybersecurity Advisor")
         self.assertIn("Jerry Huaute", text)
         self.assertIn("Lead Cybersecurity Advisor", text)
-        self.assertIn("parallel", text.lower())
+        self.assertIn("Lead with your specialty", text)
+        self.assertNotIn("YOUR role only", text)
 
     def test_skips_non_string_name(self):
         self.assertEqual(panel_lens_reminder(MagicMock(), "STRIDE"), "")
@@ -167,8 +168,8 @@ class TestFollowUpRelaxesFormat(unittest.TestCase):
                {"role": "incident_responder", "content": "Live incident."},
                {"role": "user", "content": "What if I only have an hour?"}]
         sent = self._call(ctx)["context"]
-        self.assertIn("no label or prefix", sent[-1]["content"])
-        self.assertNotIn("no label or prefix", sent[0]["content"])
+        self.assertIn("Do not repeat the advice you already gave.", sent[-1]["content"])
+        self.assertNotIn("Do not repeat the advice you already gave.", sent[0]["content"])
         self.assertEqual(ctx[-1]["content"], "What if I only have an hour?")
 
     def test_first_answer_context_is_unchanged(self):
@@ -200,14 +201,14 @@ class TestPersonaYamlDistinctness(unittest.TestCase):
         self.assertIn("intake", prompt)
         self.assertIn("training-program", prompt)
         self.assertIn("lived-experience", prompt)
-        self.assertIn("clarifying", prompt)
+        self.assertIn("clarifies", prompt)
 
     def test_threat_modeler_is_stride_not_syllabus(self):
         prompt = _load_persona_yaml("threat_modeler")["persona_prompt"].lower()
         self.assertIn("stride", prompt)
         self.assertIn("abuse", prompt)
-        self.assertIn("training syllabus", prompt)
         self.assertIn("in-world", prompt)
+        self.assertIn("training syllabus", ANTI_ECHO_CONTRACT.lower())
 
     def test_architect_is_trust_boundaries_not_purpose_scope(self):
         prompt = _load_persona_yaml("security_architect")["persona_prompt"].lower()
@@ -216,13 +217,21 @@ class TestPersonaYamlDistinctness(unittest.TestCase):
         self.assertIn("in-world", prompt)
         self.assertNotIn("research vs build vs review", prompt)
 
-    def test_shared_base_prompt_forbids_echo_openers(self):
+    def test_shared_base_prompt_is_conversation_only(self):
         with open(CONFIG_PATH, encoding="utf-8") as fh:
             cfg = yaml.safe_load(fh)
         base = cfg["personas"]["base_prompt"]
-        self.assertIn("To [verb]", base)
-        self.assertIn("YOUR role only", base)
-        self.assertIn("shared syllabus", base.lower())
+        self.assertIn("give-and-take", base.lower())
+        self.assertIn("knowledge level", base.lower())
+        self.assertIn("one high-value follow-up", base.lower())
+        self.assertNotIn("To [verb]", base)
+        self.assertNotIn("YOUR role only", base)
+        self.assertNotIn("first-level answer", base)
+        self.assertNotIn("GitHub-Flavored", base)
+        self.assertNotIn("exactly three sections", base.lower())
+        self.assertNotIn("pad to match other advisors", base.lower())
+        self.assertIn("To [verb]", COMPACT_MARKDOWN_V1)
+        self.assertIn("YOUR role only", ANTI_ECHO_CONTRACT)
 
 
 class TestOrchestratorPanelLens(unittest.TestCase):

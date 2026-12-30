@@ -1,8 +1,11 @@
+import asyncio
 import base64
 import json
 import logging
+import re
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
+import httpx
 from openai import AsyncOpenAI, APIConnectionError, APIStatusError
 
 from app.llm.llm_client import LLMClient, ToolCallInfo, ToolCallResult
@@ -10,6 +13,117 @@ from app.llm.neon_pile import get_pile_system_prompt
 from app.core.context_manager import get_context_manager
 
 logger = logging.getLogger(__name__)
+
+# Busy-gateway statuses. 401/403/404 are a bad key or a wrong model id.
+_GATEWAY_RETRY_STATUSES = {408, 409, 425, 429, 500, 502, 503, 504}
+_GATEWAY_RETRY_ATTEMPTS = 4
+_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_THINK_OPEN = "<think>"
+_THINK_CLOSE = "</think>"
+
+
+def strip_think_blocks(text: str) -> str:
+    """Drop a Qwen reasoning trace if thinking was not fully disabled."""
+    if not text:
+        return ""
+    cleaned = _THINK_BLOCK.sub("", text)
+    lower = cleaned.lower()
+    open_at = lower.find(_THINK_OPEN)
+    if open_at >= 0 and _THINK_CLOSE not in lower[open_at:]:
+        cleaned = cleaned[:open_at]
+    return cleaned.strip()
+
+
+def _retry_after_seconds(exc: APIStatusError) -> Optional[float]:
+    response = getattr(exc, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+    try:
+        raw = headers.get("retry-after")
+    except Exception:
+        return None
+    if raw is None or raw == "":
+        return None
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+class _ThinkStreamFilter:
+    """Hold back a ``<think>`` block that may be split across SSE chunks."""
+
+    def __init__(self) -> None:
+        self._pending = ""
+        self._skipping = False
+
+    def feed(self, chunk: str) -> str:
+        if not chunk:
+            return ""
+        self._pending += chunk
+        out: List[str] = []
+        while True:
+            if self._skipping:
+                end = self._pending.lower().find(_THINK_CLOSE)
+                if end < 0:
+                    if len(self._pending) > len(_THINK_CLOSE):
+                        self._pending = self._pending[-len(_THINK_CLOSE):]
+                    break
+                self._pending = self._pending[end + len(_THINK_CLOSE):]
+                self._skipping = False
+                continue
+            start = self._pending.lower().find(_THINK_OPEN)
+            if start < 0:
+                hold = 0
+                low = self._pending.lower()
+                for i in range(1, len(_THINK_OPEN)):
+                    if low.endswith(_THINK_OPEN[:i]):
+                        hold = i
+                emit = self._pending[:-hold] if hold else self._pending
+                self._pending = self._pending[-hold:] if hold else ""
+                out.append(emit)
+                break
+            out.append(self._pending[:start])
+            self._pending = self._pending[start + len(_THINK_OPEN):]
+            self._skipping = True
+        return "".join(out)
+
+    def flush(self) -> str:
+        if self._skipping:
+            self._pending = ""
+            return ""
+        text = self._pending
+        self._pending = ""
+        return text
+
+
+class _AssembledToolCall:
+    def __init__(self, call_id: str, name: str, arguments: str):
+        self.id = call_id or "call"
+        self.function = type("Fn", (), {"name": name, "arguments": arguments or "{}"})()
+
+
+class _AssembledMessage:
+    def __init__(self, content: str, tool_calls: List[_AssembledToolCall]):
+        self.content = content
+        self.tool_calls = tool_calls or None
+
+    def model_dump(self) -> dict:
+        payload: Dict[str, Any] = {"role": "assistant", "content": self.content}
+        if self.tool_calls:
+            payload["tool_calls"] = [
+                {
+                    "id": tc.id,
+                    "type": "function",
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments,
+                    },
+                }
+                for tc in self.tool_calls
+            ]
+        return payload
 
 
 def _message_text(message: Any) -> str:
@@ -36,6 +150,8 @@ class ImprovedVllmClient(LLMClient):
         neon_persona: str | None = None,
         model_revision: str | None = None,
         api_username: str | None = None,
+        force_stream: bool = False,
+        disable_thinking: bool = False,
     ):
         self.api_url = api_url
         self.api_key = api_key
@@ -43,12 +159,19 @@ class ImprovedVllmClient(LLMClient):
         self.model_name = model_name
         self.neon_persona = neon_persona
         self.model_revision = model_revision
+        # Qwen 3.5 on the large Neon host. Smaller Neon models leave both false.
+        self.force_stream = force_stream
+        self.disable_thinking = disable_thinking
 
         client_kwargs: dict = {
             "base_url": f"{api_url}/v1",
             "api_key": api_key or "not-needed",
             "timeout": 90.0,
         }
+        if force_stream or disable_thinking:
+            # First token can take minutes. Stream, and allow a long read.
+            client_kwargs["timeout"] = httpx.Timeout(600.0, connect=10.0)
+            client_kwargs["max_retries"] = 0
 
         if self.api_username:
             # Some Neon endpoints (e.g. BrainForge/Security at 4090-x1-3)
@@ -76,10 +199,18 @@ class ImprovedVllmClient(LLMClient):
         return self.model_name.split("@", 1)[0]
 
     def _build_messages(self, system_prompt: str, context_messages: List[dict]) -> List[dict]:
-        """Prepend Neon pile persona system prompt when configured."""
+        """Prepend Neon pile persona system prompt when configured.
+
+        Advisor replies already send a full persona prompt (compact sections +
+        role slot hints). The shared CybersecurityExpert pile is an inner-monologue
+        prefix ("draft your thinking... you are a helpful cybersecurity expert")
+        and made every advisor open by restating the question the same way.
+        """
         messages: List[dict] = []
         base_model = self._resolve_base_model_name()
-        if base_model and self.neon_persona:
+        from app.core.prompt_blender import skip_shared_pile
+        advisor_prompt = skip_shared_pile.get() or bool(system_prompt and "### Thought" in system_prompt)
+        if base_model and self.neon_persona and not advisor_prompt:
             pile_prompt = get_pile_system_prompt(
                 base_model,
                 self.neon_persona,
@@ -131,11 +262,108 @@ class ImprovedVllmClient(LLMClient):
 
         if response_mime_type == "application/json":
             create_kwargs["response_format"] = {"type": "json_object"}
-        if stream:
-            create_kwargs["stream"] = True
+        self._apply_model_request_fields(create_kwargs, stream=stream)
         return create_kwargs
 
+    def _apply_model_request_fields(self, create_kwargs: dict, *, stream: bool) -> dict:
+        """Qwen needs thinking off and a streamed body. Smaller models do not."""
+        if stream or self.force_stream:
+            create_kwargs["stream"] = True
+        if self.disable_thinking:
+            extra = dict(create_kwargs.get("extra_body") or {})
+            extra["chat_template_kwargs"] = {"enable_thinking": False}
+            create_kwargs["extra_body"] = extra
+        return create_kwargs
+
+    def _visible_text(self, message: Any) -> str:
+        """Qwen's answer is ``content``. ``reasoning_content`` is the trace."""
+        if self.disable_thinking:
+            value = getattr(message, "content", None)
+            return value if isinstance(value, str) else ""
+        return _message_text(message)
+
+    async def _create_with_gateway_retry(self, create_kwargs: dict):
+        last_error: Optional[APIStatusError] = None
+        for attempt in range(_GATEWAY_RETRY_ATTEMPTS):
+            try:
+                return await self.client.chat.completions.create(**create_kwargs)
+            except APIStatusError as exc:
+                last_error = exc
+                if exc.status_code not in _GATEWAY_RETRY_STATUSES:
+                    raise
+                if attempt >= _GATEWAY_RETRY_ATTEMPTS - 1:
+                    raise
+                delay = _retry_after_seconds(exc)
+                if delay is None:
+                    delay = min(2 ** attempt, 8)
+                logger.info(
+                    "vLLM gateway status %s; retrying in %.1fs (%s/%s)",
+                    exc.status_code,
+                    delay,
+                    attempt + 1,
+                    _GATEWAY_RETRY_ATTEMPTS,
+                )
+                await asyncio.sleep(delay)
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("vLLM request failed without a status error")
+
+    async def _close_stream(self, stream: Any) -> None:
+        close = getattr(stream, "aclose", None) or getattr(stream, "close", None)
+        if close is None:
+            return
+        try:
+            result = close()
+            if asyncio.iscoroutine(result):
+                await result
+        except Exception:
+            logger.debug("vLLM stream close failed", exc_info=True)
+
+    async def _assemble_stream_message(self, stream: Any) -> _AssembledMessage:
+        parts: List[str] = []
+        think = _ThinkStreamFilter() if self.disable_thinking else None
+        tools: Dict[int, Dict[str, str]] = {}
+        try:
+            async for chunk in stream:
+                choices = getattr(chunk, "choices", None) or []
+                if not choices:
+                    continue
+                delta = getattr(choices[0], "delta", None)
+                if delta is None:
+                    continue
+                piece = self._visible_text(delta)
+                if piece:
+                    parts.append(think.feed(piece) if think else piece)
+                for tc in getattr(delta, "tool_calls", None) or []:
+                    idx = getattr(tc, "index", None)
+                    slot = tools.setdefault(0 if idx is None else idx, {"id": "", "name": "", "arguments": ""})
+                    if getattr(tc, "id", None):
+                        slot["id"] = tc.id
+                    fn = getattr(tc, "function", None)
+                    if fn is None:
+                        continue
+                    if getattr(fn, "name", None):
+                        slot["name"] += fn.name
+                    if getattr(fn, "arguments", None):
+                        slot["arguments"] += fn.arguments
+        finally:
+            await self._close_stream(stream)
+        text = "".join(parts)
+        if think:
+            text += think.flush()
+        if self.disable_thinking:
+            text = strip_think_blocks(text)
+        calls = [
+            _AssembledToolCall(slot["id"], slot["name"], slot["arguments"])
+            for _, slot in sorted(tools.items())
+            if slot["name"]
+        ]
+        return _AssembledMessage(text.strip(), calls)
+
     async def _create_with_model_retry(self, create_kwargs: dict):
+        if self.disable_thinking:
+            # A 404 here is the wrong served id. Do not rediscover another model.
+            return await self._create_with_gateway_retry(create_kwargs)
         try:
             return await self.client.chat.completions.create(**create_kwargs)
         except APIStatusError as e:
@@ -158,8 +386,13 @@ class ImprovedVllmClient(LLMClient):
             create_kwargs = await self._completion_kwargs(
                 system_prompt, context, temperature, max_tokens, response_mime_type,
             )
-            response = await self._create_with_model_retry(create_kwargs)
-            text = _message_text(response.choices[0].message).strip()
+            if self.force_stream:
+                stream = await self._create_with_model_retry(create_kwargs)
+                message = await self._assemble_stream_message(stream)
+                text = (message.content or "").strip()
+            else:
+                response = await self._create_with_model_retry(create_kwargs)
+                text = _message_text(response.choices[0].message).strip()
             return self._clean_response(text)
 
         except APIConnectionError as e:
@@ -167,7 +400,7 @@ class ImprovedVllmClient(LLMClient):
             return "I'm unable to connect to the AI service. Please ensure the vLLM endpoint is available."
         except APIStatusError as e:
             logger.error(f"vLLM API error: {e.status_code} - {e.message}")
-            if e.status_code == 404:
+            if e.status_code == 404 and not self.disable_thinking:
                 logger.info("Model not found after rediscovery; clearing cached name")
                 self.model_name = None
             return "The AI service encountered an error. Please try again."
@@ -189,20 +422,30 @@ class ImprovedVllmClient(LLMClient):
                 response_mime_type, stream=True,
             )
             stream = await self._create_with_model_retry(create_kwargs)
-            async for chunk in stream:
-                choices = getattr(chunk, "choices", None) or []
-                if not choices:
-                    continue
-                delta = getattr(choices[0], "delta", None)
-                text = _message_text(delta)
-                if text:
-                    yield text
+            think = _ThinkStreamFilter() if self.disable_thinking else None
+            try:
+                async for chunk in stream:
+                    choices = getattr(chunk, "choices", None) or []
+                    if not choices:
+                        continue
+                    delta = getattr(choices[0], "delta", None)
+                    text = self._visible_text(delta)
+                    if think and text:
+                        text = think.feed(text)
+                    if text:
+                        yield text
+                if think:
+                    tail = think.flush()
+                    if tail:
+                        yield tail
+            finally:
+                await self._close_stream(stream)
         except APIConnectionError:
             logger.error(f"Unable to connect to vLLM at {self.api_url}")
             raise
         except APIStatusError as e:
             logger.error(f"vLLM API error: {e.status_code} - {e.message}")
-            if e.status_code == 404:
+            if e.status_code == 404 and not self.disable_thinking:
                 logger.info("Model not found after rediscovery; clearing cached name")
                 self.model_name = None
             raise
@@ -251,16 +494,22 @@ class ImprovedVllmClient(LLMClient):
         all_tool_calls: List[ToolCallInfo] = []
 
         try:
+            choice = None
             for _round in range(self._MAX_TOOL_ROUNDS):
-                response = await self.client.chat.completions.create(
+                create_kwargs = dict(
                     model=self.model_name,
                     messages=messages,
                     tools=openai_tools or None,
                     temperature=temperature,
                     max_tokens=max_tokens,
                 )
-
-                choice = response.choices[0].message
+                self._apply_model_request_fields(create_kwargs, stream=False)
+                if self.force_stream:
+                    stream = await self._create_with_model_retry(create_kwargs)
+                    choice = await self._assemble_stream_message(stream)
+                else:
+                    response = await self.client.chat.completions.create(**create_kwargs)
+                    choice = response.choices[0].message
 
                 if not choice.tool_calls:
                     return ToolCallResult(
@@ -294,7 +543,7 @@ class ImprovedVllmClient(LLMClient):
             logger.warning(
                 "Tool-calling loop exhausted after %d rounds", self._MAX_TOOL_ROUNDS,
             )
-            last_content = _message_text(response.choices[0].message)
+            last_content = _message_text(choice) if choice is not None else ""
             return ToolCallResult(
                 text=last_content or "I was unable to finish looking that up. Please try again.",
                 used_tool=bool(all_tool_calls),
@@ -311,7 +560,7 @@ class ImprovedVllmClient(LLMClient):
             )
         except APIStatusError as e:
             logger.error("vLLM tool-call API error: %s - %s", e.status_code, e.message)
-            if e.status_code == 404:
+            if e.status_code == 404 and not self.disable_thinking:
                 self.model_name = None
             return ToolCallResult(
                 text="The AI service encountered an error. Please try again.",

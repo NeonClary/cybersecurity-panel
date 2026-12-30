@@ -37,6 +37,8 @@ logging.basicConfig(
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    from app.core.build_info import refresh_build_info
+    refresh_build_info()
     await connect_to_mongo()
     yield
     # Shutdown

@@ -4,7 +4,6 @@ import { AppConfigProvider } from './contexts/AppConfigContext';
 import HomePage from './pages/HomePage';
 import ChatPage from './pages/ChatPage';
 import AuthPage from './pages/AuthPage';
-import CanvasPage from './pages/CanvasPage';
 import JourneyPage from './pages/JourneyPage';
 import UserGuide from './components/UserGuide';
 import './styles/components.css';
@@ -127,17 +126,6 @@ function App() {
     applyHistoryState({ view: 'journey' });
   };
 
-  const navigateToCanvas = (canvasView) => {
-    if (canvasView === 'journey') {
-      applyHistoryState({ view: 'journey' });
-      return;
-    }
-    if (['insights', 'workspace', 'deliverables'].includes(canvasView)) {
-      localStorage.setItem('canvas-view-v2', canvasView);
-    }
-    applyHistoryState({ view: 'canvas' });
-  };
-
   const navigateToChat = () => {
     applyHistoryState(chatStarterState());
   };
@@ -187,7 +175,6 @@ function App() {
             <HomePage
               onNavigateToHome={navigateToHome}
               onNavigateToChat={isAuthenticated ? navigateToChat : navigateToAuth}
-              onNavigateToCanvas={isAuthenticated ? navigateToCanvas : navigateToAuth}
               onNavigateToJourney={isAuthenticated ? navigateToJourney : navigateToAuth}
               onExploreAsGuest={handleAuthSuccess}
               isAuthenticated={isAuthenticated}
@@ -196,25 +183,12 @@ function App() {
           {currentView === 'auth' && (
             <AuthPage onAuthSuccess={handleAuthSuccess} />
           )}
-          {currentView === 'canvas' && isAuthenticated && (
-            <CanvasPage
-              user={user}
-              authToken={authToken}
-              onNavigateToHome={navigateToHome}
-              onNavigateToChat={navigateToChat}
-              onNavigateToJourney={navigateToJourney}
-              onNavigateToCanvas={navigateToCanvas}
-              onSignOut={handleSignOut}
-              onUserUpdate={setUser}
-            />
-          )}
           {currentView === 'journey' && isAuthenticated && (
             <JourneyPage
               user={user}
               authToken={authToken}
               onNavigateToHome={navigateToHome}
               onNavigateToChat={navigateToChat}
-              onNavigateToCanvas={navigateToCanvas}
               onNavigateToJourney={navigateToJourney}
               onSignOut={handleSignOut}
               onUserUpdate={setUser}
@@ -225,7 +199,6 @@ function App() {
               user={user}
               authToken={authToken}
               onNavigateToHome={navigateToHome}
-              onNavigateToCanvas={navigateToCanvas}
               onNavigateToJourney={navigateToJourney}
               onNavigateToSignup={navigateToAuth}
               onSignOut={handleSignOut}

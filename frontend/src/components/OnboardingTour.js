@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import { TourProvider, useTour } from '@reactour/tour';
-import { Hand, GraduationCap, Plus, MessageCircle, Paperclip, BarChart3 } from 'lucide-react';
+import { Hand, GraduationCap, Plus, MessageCircle, Paperclip } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAppConfig } from '../contexts/AppConfigContext';
 import { TESTING_ONBOARDING } from '../App';
@@ -13,12 +13,7 @@ const DEFAULT_FEATURES = [
   { Icon: GraduationCap, label: 'Get advice from specialized AI advisors' },
   { Icon: MessageCircle, label: 'Save and revisit every conversation' },
   { Icon: Paperclip, label: 'Upload PDFs and documents for context-aware answers' },
-  { Icon: BarChart3, label: 'Track your progress on a structured canvas' },
 ];
-const DEFAULT_CANVAS_STEP = {
-  title: 'PhD Progress Canvas',
-  body: 'A dashboard view of your PhD journey — research progress, methodology, next steps, all in one place.',
-};
 
 const buildAdvisorBody = (advisors) => {
   const names = Object.values(advisors || {}).map((a) => a.name).filter(Boolean);
@@ -165,10 +160,6 @@ const buildSteps = (c, data) => [
     selector: '.enhanced-chat-input-container',
     content: <StepBody c={c} Icon={Paperclip} title="Ask anything" body="Type a question, attach a PDF or document for context, and your advisors will respond with diverse perspectives." />,
   },
-  {
-    selector: '.sidebar-canvas-btn',
-    content: <StepBody c={c} Icon={BarChart3} title={data.canvas.title} body={data.canvas.body} />,
-  },
 ];
 
 // --- Custom Buttons -----------------------------------------------------
@@ -259,10 +250,6 @@ const OnboardingTour = ({ children }) => {
     subtitle: config?.app?.subtitle || 'AI-Powered Guidance',
     features: buildFeatures(config, resolveIcon),
     advisorBody: buildAdvisorBody(advisors),
-    canvas: {
-      title: config?.onboarding?.tour_title || DEFAULT_CANVAS_STEP.title,
-      body: config?.onboarding?.tour_body || DEFAULT_CANVAS_STEP.body,
-    },
   }), [config, advisors, resolveIcon]);
 
   const steps = useMemo(() => buildSteps(c, stepData), [c, stepData]);

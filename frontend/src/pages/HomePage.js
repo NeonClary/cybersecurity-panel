@@ -3,6 +3,7 @@ import { MessageCircle, ArrowRight, Sparkles } from 'lucide-react';
 import AdvisorCard from '../components/AdvisorCard';
 import AppHeader from '../components/AppHeader';
 import CopyrightNotice from '../components/CopyrightNotice';
+import BuildStamp from '../components/BuildStamp';
 import GuestIntakeModal from '../components/GuestIntakeModal';
 import { useAppConfig } from '../contexts/AppConfigContext';
 
@@ -10,7 +11,6 @@ const HomePage = ({
   onNavigateToChat,
   isAuthenticated,
   onNavigateToHome,
-  onNavigateToCanvas,
   onExploreAsGuest,
 }) => {
   const { config, advisors, resolveIcon } = useAppConfig();
@@ -22,7 +22,6 @@ const HomePage = ({
         currentPage="home"
         onNavigateToHome={onNavigateToHome}
         onNavigateToChat={onNavigateToChat}
-        onNavigateToCanvas={onNavigateToCanvas}
       />
 
       {/* Hero Section */}
@@ -107,6 +106,7 @@ const HomePage = ({
       <footer className="footer">
         <div className="footer-content">
           <CopyrightNotice />
+          <BuildStamp />
         </div>
       </footer>
       {showGuestIntake && (

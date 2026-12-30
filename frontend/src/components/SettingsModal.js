@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import {
   X, User as UserIcon, Lock, Trash2, AlertTriangle, Activity, RefreshCw, Loader2,
 } from 'lucide-react';
+import ModelAssignmentsModal from './ModelAssignmentsModal';
 
 const overlay = {
   position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
@@ -62,6 +63,32 @@ const statusColors = {
   unavailable: { bg: 'rgba(234,179,8,0.12)', color: '#ca8a04', border: 'rgba(234,179,8,0.35)' },
   error: { bg: 'rgba(220,38,38,0.1)', color: '#dc2626', border: 'rgba(220,38,38,0.3)' },
 };
+
+function ModelsLauncher({ authToken }) {
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${process.env.REACT_APP_API_URL || ''}/current-model`)
+      .then((resp) => (resp.ok ? resp.json() : null))
+      .then((data) => {
+        if (!cancelled && (data?.label || data?.model)) setLabel(data.label || data.model);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  return (
+    <div style={{ marginBottom: 16, padding: 12, borderRadius: 10, border: '1px solid var(--border-primary)', background: 'var(--bg-secondary)' }}>
+      <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 8 }}>
+        Orchestrator model: <strong style={{ color: 'var(--text-primary)' }}>{label || 'Qwen 3.5 122B on Neon'}</strong>
+      </div>
+      <button type="button" onClick={() => setOpen(true)} style={{ minHeight: 40, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-primary)', background: 'transparent', color: 'var(--accent-primary)', cursor: 'pointer', fontWeight: 600 }}>
+        Choose models for the orchestrator and each expert
+      </button>
+      {open ? <ModelAssignmentsModal authToken={authToken} onClose={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
 
 const SettingsModal = ({
   user,
@@ -431,6 +458,7 @@ const SettingsModal = ({
 
           {activeTab === 'model-status' && (
             <div>
+              <ModelsLauncher authToken={authToken} />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12 }}>
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
                   Probe each configured API with a tiny chat request.

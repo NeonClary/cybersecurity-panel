@@ -34,6 +34,35 @@
   width: 100%;
 }
 
+.journey-page-with-sidebar button,
+.journey-page-with-sidebar textarea,
+.journey-page-with-sidebar input {
+  font-family: inherit;
+}
+
+.journey-refresh-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--bg-primary, #fff);
+  border: 1px solid var(--border-primary, #e5e7eb);
+  border-radius: 12px;
+  cursor: pointer;
+  color: var(--text-secondary, #6b7280);
+}
+
+.journey-refresh-btn:hover {
+  background: var(--bg-secondary, #f3f4f6);
+  color: var(--text-primary, #111827);
+}
+
+.journey-refresh-btn svg {
+  display: block;
+}
+
 .journey-hero {
   display: flex;
   gap: 0.9rem;
@@ -115,7 +144,14 @@
   align-items: center;
   gap: 0.5rem;
   margin: 0;
-  font-size: 1.05rem;
+  font-size: var(--font-section, 18px);
+}
+
+.journey-tracks h2,
+.journey-levels h2 {
+  margin: 0 0 0.75rem;
+  font-size: var(--font-section, 18px);
+  font-weight: 700;
 }
 
 .journey-assess-new {
@@ -126,7 +162,7 @@
   background: transparent;
   color: var(--accent-primary, #0B7A8A);
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: var(--font-small, 13px);
 }
 
 .journey-assess-new:hover {
@@ -198,6 +234,7 @@
   background: var(--accent-primary, #0B7A8A);
   color: #fff;
   cursor: pointer;
+  font-size: var(--font-body, 15px);
 }
 
 .journey-assess-save:disabled {
@@ -259,6 +296,7 @@
   cursor: pointer;
   min-height: 44px;
   color: var(--text-primary);
+  font-family: inherit;
 }
 
 .journey-track-card.active {
@@ -286,6 +324,16 @@
   background: var(--bg-secondary, #F3EEE6);
 }
 
+.journey-level h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.journey-level p {
+  margin: 0;
+  color: var(--text-secondary, #64748b);
+}
+
 .journey-level ul {
   list-style: none;
   padding: 0;
@@ -304,6 +352,12 @@
   cursor: pointer;
   color: inherit;
   min-height: 44px;
+  font-family: inherit;
+  font-size: var(--font-body, 15px);
+}
+
+.journey-check strong {
+  font-size: var(--font-body, 15px);
 }
 
 .journey-check span {

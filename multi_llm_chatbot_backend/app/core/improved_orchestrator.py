@@ -631,7 +631,9 @@ class ImprovedChatOrchestrator:
             return
 
         raw = "".join(pieces)
-        response = _finalize_compact(raw, response_length)
+        from app.core.prompt_blender import blend_user_id, get_blended_prompt
+        _blended = bool(get_blended_prompt(blend_user_id.get(), getattr(persona, "id", "")))
+        response = raw if _blended else _finalize_compact(raw, response_length)
         if not self._is_valid_response(response, persona.id):
             logger.warning(f"Invalid response from {persona.id}, using fallback")
             response = self._get_persona_fallback(persona.id)

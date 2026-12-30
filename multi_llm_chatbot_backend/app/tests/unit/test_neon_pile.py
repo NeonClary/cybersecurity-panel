@@ -72,3 +72,20 @@ class TestBundledPilePrompt(unittest.TestCase):
         self.assertTrue(messages[0]["content"].startswith("First draft your thinking"))
         self.assertEqual(messages[1]["content"], "You are Jerry Huaute.")
         self.assertEqual(messages[2]["role"], "user")
+
+    @patch("app.llm.improved_vllm_client.get_context_manager")
+    @patch("app.llm.improved_vllm_client.AsyncOpenAI")
+    def test_compact_advisor_prompt_skips_shared_pile(self, _openai, _ctx):
+        client = ImprovedVllmClient(
+            api_url="https://fake.example.com/vllm0",
+            api_key="test-key",
+            model_name="BrainForge/Security@2026.09.30",
+            neon_persona="CybersecurityExpert",
+        )
+        persona_prompt = "You are Jerry.\n\n### Thought\n- one sentence."
+        messages = client._build_messages(
+            persona_prompt,
+            [{"role": "user", "content": "What should we do first?"}],
+        )
+        self.assertEqual(messages[0]["content"], persona_prompt)
+        self.assertNotIn("helpful, detail-oriented, cybersecurity expert", messages[0]["content"])

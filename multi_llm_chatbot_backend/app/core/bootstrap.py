@@ -18,7 +18,7 @@ from app.models.default_personas import get_default_personas
 settings = get_settings()
 
 current_provider = settings.llm.provider or "vllm"
-available_providers = ["ollama", "gemini", "vllm"]
+available_providers = ["ollama", "gemini", "vllm", "vllm_qwen"]
 
 
 def set_current_provider(provider: str) -> None:
@@ -51,6 +51,15 @@ def _vllm_bearer_key() -> str:
         or os.getenv("VLLM_API_KEY", "")
         or _load_shared_env_var("VLLM_API_KEY")
     )
+
+
+def _qwen_bearer_key() -> str:
+    """Same Neon key the smaller vLLM host uses. Empty means Bearer EMPTY."""
+    for name in ("NEON_LLM_API_KEY", "NEON_VLLM_API_KEY", "VLLM_API_KEY", "CITATIONS_LLM_KEY"):
+        value = (os.getenv(name, "") or _load_shared_env_var(name)).strip()
+        if value:
+            return value
+    return (settings.llm.vllm.api_key or "").strip()
 
 
 def _vllm_api_username() -> str:
@@ -111,6 +120,29 @@ def _build_neon_vllm(neon_persona: str | None) -> ImprovedVllmClient:
     )
 
 
+def _qwen_api_url() -> str:
+    url = (settings.llm.vllm.qwen.api_url or "").strip().rstrip("/")
+    if url.endswith("/v1"):
+        url = url[:-3]
+    return url
+
+
+def _build_qwen_vllm(neon_persona: str | None) -> ImprovedVllmClient:
+    """OpenAI-compatible Qwen on its own Neon host. Not the smaller vLLM."""
+    api_url = _qwen_api_url()
+    if not api_url:
+        raise ValueError("No Qwen vLLM endpoint configured. Set llm.vllm.qwen.api_url.")
+    key = _qwen_bearer_key() or "EMPTY"
+    return ImprovedVllmClient(
+        api_url=api_url,
+        api_key=key,
+        model_name=settings.llm.vllm.qwen.model_id,
+        neon_persona=neon_persona,
+        force_stream=True,
+        disable_thinking=True,
+    )
+
+
 def _build_openai(reasoning_effort: str) -> OpenAIFallbackClient | None:
     api_key = _openai_api_key()
     if not api_key:
@@ -122,13 +154,23 @@ def _build_openai(reasoning_effort: str) -> OpenAIFallbackClient | None:
     )
 
 
-def _wrap_resilient(primary: ImprovedVllmClient, fallback: OpenAIFallbackClient | None, label: str):
+def _wrap_resilient(
+    primary: ImprovedVllmClient,
+    fallback: OpenAIFallbackClient | None,
+    label: str,
+    race_timeout_seconds: float | None = None,
+):
     if fallback is None:
         return primary
+    timeout = (
+        settings.llm.resilient.race_timeout_seconds
+        if race_timeout_seconds is None
+        else race_timeout_seconds
+    )
     return ResilientLLMClient(
         primary=primary,
         fallback=fallback,
-        race_timeout_seconds=settings.llm.resilient.race_timeout_seconds,
+        race_timeout_seconds=timeout,
         primary_label=label,
     )
 
@@ -138,6 +180,8 @@ def create_llm_client(provider=None):
         provider = current_provider
     if provider == "gemini":
         return ImprovedGeminiClient(model_name=settings.llm.gemini.model)
+    if provider == "vllm_qwen":
+        return create_orchestrator_llm("vllm_qwen")
     if provider == "vllm":
         neon = settings.llm.vllm.neon_persona_orchestrator
         primary = _build_neon_vllm(neon if neon != "vanilla" else None)
@@ -149,25 +193,40 @@ def create_llm_client(provider=None):
     )
 
 
-def create_orchestrator_llm():
-    if current_provider != "vllm":
-        return create_llm_client()
+def create_orchestrator_llm(provider=None):
+    if provider is None:
+        provider = current_provider
+    if provider == "vllm_qwen":
+        # First token can take minutes, so do not race the 60s OpenAI fallback.
+        primary = _build_qwen_vllm(None)
+        fallback = _build_openai(settings.llm.openai.orchestrator_reasoning_effort)
+        return _wrap_resilient(primary, fallback, "orchestrator", race_timeout_seconds=600.0)
+    if provider != "vllm":
+        return create_llm_client(provider)
     neon = settings.llm.vllm.neon_persona_orchestrator
     primary = _build_neon_vllm(neon if neon != "vanilla" else None)
     fallback = _build_openai(settings.llm.openai.orchestrator_reasoning_effort)
     return _wrap_resilient(primary, fallback, "orchestrator")
 
 
-def create_persona_llm():
-    if current_provider != "vllm":
-        return create_llm_client()
+def create_persona_llm(provider=None):
+    if provider is None:
+        provider = current_provider
+    if provider == "vllm_qwen":
+        neon = settings.llm.vllm.neon_persona_advisors
+        primary = _build_qwen_vllm(neon)
+        fallback = _build_openai(settings.llm.openai.persona_reasoning_effort)
+        return _wrap_resilient(primary, fallback, "persona", race_timeout_seconds=600.0)
+    if provider != "vllm":
+        return create_llm_client(provider)
     neon = settings.llm.vllm.neon_persona_advisors
     primary = _build_neon_vllm(neon)
     fallback = _build_openai(settings.llm.openai.persona_reasoning_effort)
     return _wrap_resilient(primary, fallback, "persona")
 
 
-llm = create_orchestrator_llm()
+# Orchestrator uses the large Qwen host. Advisors stay on the smaller Neon vLLM.
+llm = create_orchestrator_llm("vllm_qwen")
 chat_orchestrator = ImprovedChatOrchestrator(llm_client=llm)
 
 persona_llm = create_persona_llm() if current_provider == "vllm" else llm
